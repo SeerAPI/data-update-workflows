@@ -25,6 +25,7 @@ env:
   UNITY_ASSETS_REPO: "SeerAPI/seer-unity-assets"
   PET_ANIM_REPO: "SeerAPI/seer-unity-assets-pet_anim_part"
   CONFIG_SOURCE_REPO: "SeerAPI/config-sources"
+  CONFIG_SOURCE_BRANCH: "v2"
   TQDM_MININTERVAL: 5
 
 permissions:
@@ -172,6 +173,8 @@ jobs:
           path: "config-sources"
           token: ${{ secrets.PAT }}
           fetch-depth: 1
+          branch: ${{ env.CONFIG_SOURCE_BRANCH }}
+          init-if-empty: "true"
 
       - name: 运行数据处理
         id: update
