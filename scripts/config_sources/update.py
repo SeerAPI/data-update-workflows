@@ -10,7 +10,7 @@ from typing import Any, TypeVar
 
 import httpx
 import xmltodict
-from solaris import parse
+from seer_config_parser import import_parser_classes, run_all_parser
 from typing_extensions import override
 
 from scripts._common import (
@@ -301,7 +301,7 @@ class Unity(Platform):
 
     @override
     async def get_configs(self) -> None:
-        parsers = parse.import_parser_classes()
+        parsers = import_parser_classes()
         temp_dir = Path("unity_temp")
         temp_dir.mkdir(parents=True, exist_ok=True)
         tasks = collect_directory_tasks(
@@ -314,13 +314,13 @@ class Unity(Platform):
         )
         await download_data_async(tasks, output_dir=temp_dir)
         print(f"开始解析 {temp_dir} 中的文件")
-        parse.run_all_parser(
+        run_all_parser(
             parsers,
             source_dir=temp_dir,
             output_dir=self.work_dir,
         )
 
-        # 导入装备位置配置（已是合法 JSON，原样复制，无需 solaris 解析）
+        # 导入装备位置配置（已是合法 JSON，原样复制，无需 seer-config-parser 解析）
         self._import_cloth_pos()
 
     def _import_cloth_pos(self) -> None:
