@@ -8,7 +8,7 @@ dependencies = [
     "albi0>=0.6.1",
     "gitpython>=3.1.45",
     "pytz>=2025.2",
-    "seerapi-solaris",
+    "seerapi-solaris~=106.12",
     "xmltodict>=1.0.2",
 ]
 
