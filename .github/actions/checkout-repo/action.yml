@@ -73,7 +73,8 @@ runs:
       env:
         REPO_URL: https://x-access-token:${{ inputs.token }}@github.com/${{ inputs.repository }}.git
       run: |
-        echo "📦 仓库为空，正在初始化..."
+        echo "📦 仓库或分支不存在，正在初始化..."
+        rm -rf "${{ inputs.path }}/.git"
         mkdir -p "${{ inputs.path }}"
         cd "${{ inputs.path }}"
         git init
