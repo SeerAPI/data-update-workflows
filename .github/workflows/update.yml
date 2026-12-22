@@ -299,18 +299,18 @@ jobs:
 
       - name: 生成并校验 v2 数据库快照
         id: generate-snapshot
-        env:
-          SOLARIS_API_URL: https://api.seerapi.com
-          SOLARIS_API_VERSION: v2
-          SOLARIS_DATA_SOURCE: https://github.com/${{ env.CONFIG_SOURCE_REPO }}.git
-          SOLARIS_DATA_VERSION: ${{ steps.prepare-sources.outputs.data_version }}
-          SOLARIS_PATCH_SOURCE: https://github.com/${{ env.PATCH_SOURCE_REPO }}.git
-          SOLARIS_PATCH_VERSION: ${{ steps.prepare-sources.outputs.patch_version }}
         run: |
           SOLARIS_VERSION=$(solaris --version)
           echo "solaris_version=$SOLARIS_VERSION" >> "$GITHUB_OUTPUT"
           echo "🚀 开始生成 v2 数据库快照 ($SOLARIS_VERSION)..."
-          solaris -w ./source data --db-url "sqlite:///${{ env.V2_SNAPSHOT_FILENAME }}"
+          solaris -w ./source data \
+            --db-url "sqlite:///${{ env.V2_SNAPSHOT_FILENAME }}" \
+            --api-url "https://api.seerapi.com" \
+            --api-version "v2" \
+            --data-source "https://github.com/${{ env.CONFIG_SOURCE_REPO }}.git" \
+            --data-version "${{ steps.prepare-sources.outputs.data_version }}" \
+            --patch-source "https://github.com/${{ env.PATCH_SOURCE_REPO }}.git" \
+            --patch-version "${{ steps.prepare-sources.outputs.patch_version }}"
 
           python3 - "${{ env.V2_SNAPSHOT_FILENAME }}" <<'PY'
           import sqlite3
