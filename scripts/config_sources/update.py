@@ -1,16 +1,16 @@
+import argparse
 import asyncio
 import hashlib
+import os
 import random
-import sys
 import zlib
 from abc import ABC, abstractmethod
 from itertools import chain
 from pathlib import Path
-from typing import Any, TypeVar
+from typing import Any, Literal, TypeVar
 
 import httpx
 import xmltodict
-from solaris import parse
 from typing_extensions import override
 
 from scripts._common import (
@@ -21,6 +21,7 @@ from scripts._common import (
 )
 from scripts.config_sources._download_github_directory import (
     DownloadTask,
+    build_client,
     collect_directory_tasks,
 )
 from scripts.config_sources._swf_handle import (
@@ -292,35 +293,63 @@ class HTML5(Platform):
         await download_data_async(tasks, output_dir=self.work_dir)
 
 
+ParserVersion = Literal["v1", "v2"]
+
+
 class Unity(Platform):
+    def __init__(
+        self,
+        work_dir: Path,
+        *,
+        parser_version: ParserVersion = "v1",
+    ) -> None:
+        super().__init__(work_dir)
+        self.parser_version = parser_version
+
     @override
     def get_remote_version(self) -> str:
         response = httpx.get(url=UNITY_VERSION_CHECK_URL)
         response.raise_for_status()
         return response.json()["version"]
 
+    def _run_parsers(self, source_dir: Path) -> None:
+        if self.parser_version == "v2":
+            from seer_config_parser import import_parser_classes, run_all_parser
+
+            parsers = import_parser_classes()
+            run_all_parser(
+                parsers,
+                source_dir=source_dir,
+                output_dir=self.work_dir,
+            )
+        else:
+            from solaris import parse
+
+            parsers = parse.import_parser_classes()
+            parse.run_all_parser(
+                parsers,
+                source_dir=source_dir,
+                output_dir=self.work_dir,
+            )
+
     @override
     async def get_configs(self) -> None:
-        parsers = parse.import_parser_classes()
         temp_dir = Path("unity_temp")
         temp_dir.mkdir(parents=True, exist_ok=True)
-        tasks = collect_directory_tasks(
-            client=httpx.Client(),
-            owner="SeerAPI",
-            repo="seer-unity-assets",
-            path="newseer/assets/game/configs/bytes",
-            root_path="newseer/assets/game/configs/bytes",
-            ref="main",
-        )
+        with build_client(os.getenv("GITHUB_TOKEN")) as client:
+            tasks = collect_directory_tasks(
+                client=client,
+                owner="SeerAPI",
+                repo="seer-unity-assets",
+                path="newseer/assets/game/configs/bytes",
+                root_path="newseer/assets/game/configs/bytes",
+                ref="main",
+            )
         await download_data_async(tasks, output_dir=temp_dir)
-        print(f"开始解析 {temp_dir} 中的文件")
-        parse.run_all_parser(
-            parsers,
-            source_dir=temp_dir,
-            output_dir=self.work_dir,
-        )
+        print(f"开始解析 {temp_dir} 中的文件 (parser={self.parser_version})")
+        self._run_parsers(temp_dir)
 
-        # 导入装备位置配置（已是合法 JSON，原样复制，无需 solaris 解析）
+        # 导入装备位置配置（已是合法 JSON，原样复制，无需 parser 解析）
         self._import_cloth_pos()
 
     def _import_cloth_pos(self) -> None:
@@ -336,13 +365,14 @@ class Unity(Platform):
         print(f"✅ 已导入装备位置配置: {dest}")
 
 
-async def run(*, force: bool = False) -> None:
+async def run(*, force: bool = False, parser_version: ParserVersion = "v1") -> None:
     manager = DataRepoManager.from_checkout(".")
     platforms: list[tuple[str, Platform]] = [
         ("flash", Flash(Path("flash"))),
         ("html5", HTML5(Path("html5"))),
-        ("unity", Unity(Path("unity"))),
+        ("unity", Unity(Path("unity"), parser_version=parser_version)),
     ]
+    committed = False
     for name, platform in platforms:
         try:
             print(f"当前版本：{platform.get_local_version()}")
@@ -357,15 +387,32 @@ async def run(*, force: bool = False) -> None:
         print(f"{platform.work_dir} 更新中...")
         await platform.get_configs()
         platform.save_remote_version()
-        manager.commit(
+        if manager.commit(
             f"{name}: Update to {remote_version} | Time: {get_current_time_str()}",
             files=[str(platform.work_dir)],
-        )
+        ):
+            committed = True
 
-    if manager.push():
+    if committed and manager.push():
         write_to_github_output("has_update", "true")
 
 
+def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
+    parser = argparse.ArgumentParser(description="更新 config-sources 仓库配置")
+    parser.add_argument(
+        "--force",
+        action="store_true",
+        help="强制更新所有平台配置",
+    )
+    parser.add_argument(
+        "--parser",
+        choices=("v1", "v2"),
+        default="v1",
+        help="Unity 配置解析后端：v1 使用 solaris.parse，v2 使用 seer-config-parser",
+    )
+    return parser.parse_args(argv)
+
+
 def main() -> None:
-    force = "--force" in sys.argv
-    asyncio.run(run(force=force))
+    args = parse_args()
+    asyncio.run(run(force=args.force, parser_version=args.parser))
